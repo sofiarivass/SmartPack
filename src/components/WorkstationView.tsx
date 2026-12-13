@@ -25,7 +25,6 @@ export const WorkstationView: React.FC<Props> = ({
   onSelectShipment,
   onOpenLabelModal,
 }) => {
-  const [showAllRecent, setShowAllRecent] = useState(false);
   // Current active package on the workstation scale
   const [currentWeight, setCurrentWeight] = useState(4.2);
   const [currentLength, setCurrentLength] = useState(42.0);
@@ -614,11 +613,6 @@ export const WorkstationView: React.FC<Props> = ({
               <span className="flex items-center gap-1.5">
                 <span className="font-semibold text-on-surface">Peso volumétrico:</span> {volumetricWeight} kg
               </span>
-              <span className="text-outline-variant">•</span>
-              <span className="flex items-center gap-1.5 text-secondary font-medium">
-                <span className="material-symbols-outlined text-[14px]">verified</span>
-                Factor IATA 1:5000
-              </span>
             </div>
 
             {/* Simulation controls */}
@@ -646,31 +640,6 @@ export const WorkstationView: React.FC<Props> = ({
                 Envíos Recientes
               </h2>
             </div>
-            {shipments.length > 5 ? (
-              <button
-                onClick={() => setShowAllRecent((prev) => !prev)}
-                className="font-label-md text-label-md text-secondary hover:text-on-secondary-fixed-variant transition-colors flex items-center gap-1 cursor-pointer"
-                type="button"
-              >
-                <span>
-                  {showAllRecent
-                    ? 'Ver menos'
-                    : `Ver historial completo (${shipments.length})`}
-                </span>
-                <span className="material-symbols-outlined text-[16px]">
-                  {showAllRecent ? 'expand_less' : 'arrow_forward'}
-                </span>
-              </button>
-            ) : shipments.length > 0 ? (
-              <button
-                onClick={() => onSelectShipment(shipments[0])}
-                className="font-label-md text-label-md text-secondary hover:text-on-secondary-fixed-variant transition-colors flex items-center gap-1 cursor-pointer"
-                type="button"
-              >
-                <span>Ver historial completo</span>
-                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-              </button>
-            ) : null}
           </div>
 
           <div className="bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden">
@@ -726,7 +695,7 @@ export const WorkstationView: React.FC<Props> = ({
                       </td>
                     </tr>
                   ) : (
-                    (showAllRecent ? shipments : shipments.slice(0, 5)).map((item) => (
+                    shipments.map((item) => (
                       <tr
                         key={item.id}
                         onClick={() => onSelectShipment(item)}

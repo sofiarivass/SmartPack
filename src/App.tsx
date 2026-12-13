@@ -37,7 +37,7 @@ export default function App() {
   const [firestoreShipments, setFirestoreShipments] = useState<Shipment[]>([]);
   const [shipmentsLoading, setShipmentsLoading] = useState<boolean>(true);
   const [shipmentsError, setShipmentsError] = useState<string | null>(null);
-  const [selectedShipmentId, setSelectedShipmentId] = useState<string>('SP-849203-ES');
+  const [selectedShipmentId, setSelectedShipmentId] = useState<string>('');
 
   // Modals
   const [activeLabelShipment, setActiveLabelShipment] = useState<Shipment | null>(null);
@@ -120,6 +120,7 @@ export default function App() {
     }
     setActiveLabelShipment(pkg);
     setShipments((prev) => [pkg, ...prev.filter((p) => p.id !== pkg.id)]);
+    setFirestoreShipments((prev) => [pkg, ...prev.filter((p) => p.id !== pkg.id)]);
     await saveShipmentToFirebase(pkg);
   };
 
@@ -129,7 +130,12 @@ export default function App() {
         {/* Fixed Sidebar */}
         <Sidebar
           currentView={currentView}
-          onSelectView={(view) => setCurrentView(view)}
+          onSelectView={(view) => {
+            if (view === 'etiquetas') {
+              setSelectedShipmentId('');
+            }
+            setCurrentView(view);
+          }}
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
           pingsPerMin={42}
@@ -176,7 +182,7 @@ export default function App() {
 
             {currentView === 'etiquetas' && (
               <TrackingView
-                shipments={shipments}
+                shipments={firestoreShipments}
                 initialCode={selectedShipmentId}
                 onOpenSupport={() => setSupportOpen(true)}
                 embedded

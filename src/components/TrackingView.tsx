@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Shipment } from '../types';
 import { SmartPackLogo } from './SmartPackLogo';
 
@@ -12,7 +12,7 @@ interface Props {
 
 export const TrackingView: React.FC<Props> = ({
   shipments,
-  initialCode = 'SP-849203-ES',
+  initialCode = '',
   onBackToDashboard,
   onOpenSupport,
   embedded = false,
@@ -22,22 +22,35 @@ export const TrackingView: React.FC<Props> = ({
   const [isSearching, setIsSearching] = useState(false);
   const [notFound, setNotFound] = useState(false);
 
-  // Find matching shipment or fallback to the primary one
-  const matchedShipment =
-    shipments.find(
-      (s) => s.id.toLowerCase() === currentCode.trim().toLowerCase()
-    ) || (currentCode === 'SP-849203-ES' ? shipments[0] : null);
+  useEffect(() => {
+    setQuery(initialCode);
+    setCurrentCode(initialCode);
+    setNotFound(false);
+  }, [initialCode]);
+
+  // Only show a shipment when a valid tracking code has been entered/selected
+  const trimmedCode = currentCode.trim();
+  const matchedShipment = trimmedCode
+    ? shipments.find(
+        (s) => s.id.toLowerCase() === trimmedCode.toLowerCase()
+      ) || null
+    : null;
 
   const handleSearch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!query.trim()) return;
+    const cleaned = query.trim();
+    if (!cleaned) {
+      setCurrentCode('');
+      setNotFound(false);
+      return;
+    }
 
     setIsSearching(true);
     setNotFound(false);
 
     setTimeout(() => {
       setIsSearching(false);
-      const codeUpper = query.trim().toUpperCase();
+      const codeUpper = cleaned.toUpperCase();
       const found = shipments.some(
         (s) => s.id.toUpperCase() === codeUpper
       );
@@ -45,15 +58,10 @@ export const TrackingView: React.FC<Props> = ({
         setCurrentCode(codeUpper);
         setNotFound(false);
       } else {
+        setCurrentCode('');
         setNotFound(true);
       }
-    }, 450);
-  };
-
-  const handleSelectExample = (code: string) => {
-    setQuery(code);
-    setCurrentCode(code);
-    setNotFound(false);
+    }, 350);
   };
 
   return (
@@ -107,12 +115,6 @@ export const TrackingView: React.FC<Props> = ({
 
         {/* ÁREA CENTRAL HERO DE BÚSQUEDA */}
         <section className={`w-full max-w-3xl ${embedded ? 'mt-6 md:mt-10' : 'mt-10 md:mt-16'} flex flex-col items-center text-center`}>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary-container/30 text-secondary mb-4">
-            <span className="w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
-            <span className="font-label-sm text-label-sm uppercase tracking-wider font-semibold">
-              Red IoT Activa • 99.98% Precisión
-            </span>
-          </div>
 
           <h1 className="font-display-hero text-headline-lg md:text-display-hero text-on-surface tracking-tight font-bold">
             Rastrea tu Envío
@@ -147,6 +149,8 @@ export const TrackingView: React.FC<Props> = ({
                     className="text-outline hover:text-on-surface transition-colors p-1 cursor-pointer"
                     onClick={() => {
                       setQuery('');
+                      setCurrentCode('');
+                      setNotFound(false);
                     }}
                     title="Borrar entrada"
                     type="button"
@@ -180,30 +184,7 @@ export const TrackingView: React.FC<Props> = ({
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between px-2 mt-3 text-left gap-2">
               <div className="font-label-sm text-label-sm text-outline flex items-center gap-1.5 flex-wrap">
-                <span>Ejemplo:</span>
-                <button
-                  type="button"
-                  onClick={() => handleSelectExample('SP-849203-ES')}
-                  className="underline hover:text-secondary cursor-pointer"
-                >
-                  SP-849203-ES
-                </button>
-                <span>,</span>
-                <button
-                  type="button"
-                  onClick={() => handleSelectExample('SP-98214')}
-                  className="underline hover:text-secondary cursor-pointer"
-                >
-                  SP-98214
-                </button>
-                <span>,</span>
-                <button
-                  type="button"
-                  onClick={() => handleSelectExample('SP-104921-EU')}
-                  className="underline hover:text-secondary cursor-pointer"
-                >
-                  SP-104921-EU
-                </button>
+                <span>Ingresá el código impreso en tu etiqueta (ej. SP-98215).</span>
               </div>
 
               <span className="font-label-sm text-label-sm text-secondary flex items-center gap-1">
@@ -218,14 +199,7 @@ export const TrackingView: React.FC<Props> = ({
             <div className="w-full mt-6 p-4 rounded-xl bg-error-container/40 border border-error/30 text-error flex items-center justify-between text-sm">
               <span className="flex items-center gap-2">
                 <span className="material-symbols-outlined">warning</span>
-                No se encontró ningún paquete con el identificador "{query}". Prueba con{' '}
-                <strong
-                  className="underline cursor-pointer"
-                  onClick={() => handleSelectExample('SP-849203-ES')}
-                >
-                  SP-849203-ES
-                </strong>
-                .
+                No se encontró ningún paquete con el identificador &quot;{query}&quot;. Verificá el código e intentá nuevamente.
               </span>
             </div>
           )}
