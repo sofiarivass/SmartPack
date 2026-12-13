@@ -1,38 +1,31 @@
 import React, { useState } from 'react';
 import { ArduinoData } from '../lib/useArduinoSerial';
+import { PackageCategoryLimits, classifyPackage } from '../lib/categoryLimits';
 
 interface Props {
+  categoryLimits: PackageCategoryLimits;
   onClose: () => void;
   onInject: (data: Partial<ArduinoData>) => void;
 }
 
-export const WokwiSimulationModal: React.FC<Props> = ({ onClose, onInject }) => {
+export const WokwiSimulationModal: React.FC<Props> = ({
+  categoryLimits,
+  onClose,
+  onInject,
+}) => {
   const [largo, setLargo] = useState<number>(18.5);
   const [ancho, setAncho] = useState<number>(14.0);
   const [alto, setAlto] = useState<number>(12.0);
   const [peso, setPeso] = useState<number>(1.45);
 
-  // Replicate Arduino classification logic exactly from sketch
-  let categoria = 'EXCESO';
-  let catCorta = 'EXC';
-  let tarifa = 0;
-  const medicionValida = largo > 0 && ancho > 0 && alto > 0;
+  const classification = classifyPackage(peso, largo, ancho, alto, categoryLimits);
+  const categoria = classification.category;
+  const tarifa = classification.tarifa;
 
-  if (medicionValida) {
-    if (peso <= 2.0 && largo <= 20.0 && ancho <= 20.0 && alto <= 20.0) {
-      categoria = 'PEQUENO';
-      catCorta = 'PEQ';
-      tarifa = 1500;
-    } else if (peso <= 5.0 && largo <= 50.0 && ancho <= 50.0 && alto <= 50.0) {
-      categoria = 'MEDIANO';
-      catCorta = 'MED';
-      tarifa = 2800;
-    } else if (peso <= 10.0 && largo <= 70.0 && ancho <= 70.0 && alto <= 70.0) {
-      categoria = 'GRANDE';
-      catCorta = 'GRA';
-      tarifa = 4200;
-    }
-  }
+  const maxWeightSlider = Math.max(15, Math.ceil(categoryLimits.exceso.weightOverKg * 1.5));
+  const maxLengthSlider = Math.max(80, Math.ceil(categoryLimits.exceso.lengthOverCm * 1.3));
+  const maxWidthSlider = Math.max(80, Math.ceil(categoryLimits.exceso.widthOverCm * 1.3));
+  const maxHeightSlider = Math.max(80, Math.ceil(categoryLimits.exceso.heightOverCm * 1.3));
 
   const handleApply = () => {
     onInject({
@@ -146,7 +139,7 @@ export const WokwiSimulationModal: React.FC<Props> = ({ onClose, onInject }) => 
               <input
                 type="range"
                 min="0"
-                max="15"
+                max={maxWeightSlider}
                 step="0.05"
                 value={peso}
                 onChange={(e) => setPeso(parseFloat(e.target.value))}
@@ -163,7 +156,7 @@ export const WokwiSimulationModal: React.FC<Props> = ({ onClose, onInject }) => 
               <input
                 type="range"
                 min="0"
-                max="80"
+                max={maxLengthSlider}
                 step="0.5"
                 value={largo}
                 onChange={(e) => setLargo(parseFloat(e.target.value))}
@@ -180,7 +173,7 @@ export const WokwiSimulationModal: React.FC<Props> = ({ onClose, onInject }) => 
               <input
                 type="range"
                 min="0"
-                max="80"
+                max={maxWidthSlider}
                 step="0.5"
                 value={ancho}
                 onChange={(e) => setAncho(parseFloat(e.target.value))}
@@ -197,7 +190,7 @@ export const WokwiSimulationModal: React.FC<Props> = ({ onClose, onInject }) => 
               <input
                 type="range"
                 min="0"
-                max="80"
+                max={maxHeightSlider}
                 step="0.5"
                 value={alto}
                 onChange={(e) => setAlto(parseFloat(e.target.value))}

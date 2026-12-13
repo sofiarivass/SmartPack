@@ -18,10 +18,20 @@ import { NotificationsModal } from './components/NotificationsModal';
 import { SupportModal } from './components/SupportModal';
 import { subscribeToShipments, saveShipmentToFirebase } from './lib/firebase';
 import { useArduinoSerial } from './lib/useArduinoSerial';
+import {
+  DEFAULT_CATEGORY_LIMITS,
+  PackageCategoryLimits,
+  classifyPackage,
+  loadCategoryLimits,
+  saveCategoryLimits,
+} from './lib/categoryLimits';
 
 export default function App() {
   const arduino = useArduinoSerial();
   const [currentView, setCurrentView] = useState<ViewMode>('resumen');
+  const [categoryLimits, setCategoryLimits] = useState<PackageCategoryLimits>(() =>
+    loadCategoryLimits()
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [shipments, setShipments] = useState<Shipment[]>(INITIAL_SHIPMENTS);
   const [firestoreShipments, setFirestoreShipments] = useState<Shipment[]>([]);
@@ -87,7 +97,27 @@ export default function App() {
     setCurrentView('etiquetas');
   };
 
+  const handleUpdateCategoryLimits = (next: PackageCategoryLimits) => {
+    setCategoryLimits(next);
+    saveCategoryLimits(next);
+  };
+
+  const handleResetCategoryLimits = () => {
+    setCategoryLimits(DEFAULT_CATEGORY_LIMITS);
+    saveCategoryLimits(DEFAULT_CATEGORY_LIMITS);
+  };
+
   const handleNewShipmentCreated = async (pkg: Shipment) => {
+    const classification = classifyPackage(
+      pkg.weight,
+      pkg.length,
+      pkg.width,
+      pkg.height,
+      categoryLimits
+    );
+    if (classification.isExcess) {
+      return;
+    }
     setActiveLabelShipment(pkg);
     setShipments((prev) => [pkg, ...prev.filter((p) => p.id !== pkg.id)]);
     await saveShipmentToFirebase(pkg);
@@ -95,7 +125,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-surface font-body-md text-body-md text-on-surface antialiased selection:bg-secondary-container selection:text-on-secondary-container">
-      <div className="flex w-full">
+      <div id="app-shell" className="flex w-full">
         {/* Fixed Sidebar */}
         <Sidebar
           currentView={currentView}
@@ -124,6 +154,7 @@ export default function App() {
             {currentView === 'resumen' && (
               <ExecutiveSummaryView
                 shipments={firestoreShipments}
+                categoryLimits={categoryLimits}
                 loading={shipmentsLoading}
                 error={shipmentsError}
                 onNavigateToShipments={() => setCurrentView('envios')}
@@ -137,6 +168,7 @@ export default function App() {
                 shipmentsLoading={shipmentsLoading}
                 shipmentsError={shipmentsError}
                 arduino={arduino}
+                categoryLimits={categoryLimits}
                 onSelectShipment={handleSelectShipment}
                 onOpenLabelModal={handleNewShipmentCreated}
               />
@@ -151,7 +183,13 @@ export default function App() {
               />
             )}
 
-            {currentView === 'administracion' && <AdministrationView />}
+            {currentView === 'administracion' && (
+              <AdministrationView
+                categoryLimits={categoryLimits}
+                onSaveCategoryLimits={handleUpdateCategoryLimits}
+                onResetCategoryLimits={handleResetCategoryLimits}
+              />
+            )}
           </main>
         </div>
       </div>

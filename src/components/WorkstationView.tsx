@@ -4,12 +4,14 @@ import { saveShipmentToFirebase } from '../lib/firebase';
 import { ArduinoSerialState } from '../lib/useArduinoSerial';
 import { WokwiSimulationModal } from './WokwiSimulationModal';
 import { DispatchFormModal, DispatchFormData } from './DispatchFormModal';
+import { PackageCategoryLimits, classifyPackage } from '../lib/categoryLimits';
 
 interface Props {
   shipments: Shipment[];
   shipmentsLoading?: boolean;
   shipmentsError?: string | null;
   arduino: ArduinoSerialState;
+  categoryLimits: PackageCategoryLimits;
   onSelectShipment: (shipment: Shipment) => void;
   onOpenLabelModal: (shipment: Shipment) => void;
 }
@@ -19,17 +21,18 @@ export const WorkstationView: React.FC<Props> = ({
   shipmentsLoading = false,
   shipmentsError = null,
   arduino,
+  categoryLimits,
   onSelectShipment,
   onOpenLabelModal,
 }) => {
   const [showAllRecent, setShowAllRecent] = useState(false);
   // Current active package on the workstation scale
-  const [currentWeight, setCurrentWeight] = useState(14.85);
+  const [currentWeight, setCurrentWeight] = useState(4.2);
   const [currentLength, setCurrentLength] = useState(42.0);
   const [currentWidth, setCurrentWidth] = useState(35.5);
   const [currentHeight, setCurrentHeight] = useState(28.0);
   const [currentCategory, setCurrentCategory] = useState<string>('MEDIANO');
-  const [currentTarifa, setCurrentTarifa] = useState<number | null>(null);
+  const [currentTarifa, setCurrentTarifa] = useState<number | null>(2800);
   const [isStable, setIsStable] = useState(true);
   const [latency, setLatency] = useState(18);
   const [actionState, setActionState] = useState<'idle' | 'transmitting' | 'success'>('idle');
@@ -64,16 +67,64 @@ export const WorkstationView: React.FC<Props> = ({
     ((currentLength * currentWidth * currentHeight) / 5000).toFixed(2)
   );
 
+  // Dynamic classification & excess validation using configured Administration limits
+  const classification = classifyPackage(
+    currentWeight,
+    currentLength,
+    currentWidth,
+    currentHeight,
+    categoryLimits
+  );
+  const { isExcess, exceedsWeight, exceedsDimensions } = classification;
+  const displayCategory = classification.category;
+  const effectiveTarifa = classification.tarifa;
+
+  const maxWeightAllowed = Math.min(
+    categoryLimits.grande.maxWeightKg,
+    categoryLimits.exceso.weightOverKg
+  );
+  const maxLengthAllowed = Math.min(
+    categoryLimits.grande.maxLengthCm,
+    categoryLimits.exceso.lengthOverCm
+  );
+  const maxWidthAllowed = Math.min(
+    categoryLimits.grande.maxWidthCm,
+    categoryLimits.exceso.widthOverCm
+  );
+  const maxHeightAllowed = Math.min(
+    categoryLimits.grande.maxHeightCm,
+    categoryLimits.exceso.heightOverCm
+  );
+
+  const excessReasons: string[] = [];
+  if (exceedsWeight) {
+    excessReasons.push(`peso (${currentWeight.toFixed(2)} kg > ${maxWeightAllowed} kg)`);
+  }
+  if (exceedsDimensions) {
+    excessReasons.push(
+      `dimensiones (${currentLength.toFixed(1)}×${currentWidth.toFixed(1)}×${currentHeight.toFixed(1)} cm > ${maxLengthAllowed}×${maxWidthAllowed}×${maxHeightAllowed} cm)`
+    );
+  }
+  const excessDetail =
+    excessReasons.length > 0
+      ? `Supera el límite configurado de ${excessReasons.join(' y ')}.`
+      : `La lectura actual fue clasificada en EXCESO (máx. ${maxWeightAllowed} kg y ${maxLengthAllowed}×${maxWidthAllowed}×${maxHeightAllowed} cm, con medición válida).`;
+
   const handleActionClick = () => {
+    if (isExcess) return;
     setShowDispatchModal(true);
   };
 
   const handleConfirmDispatch = async (formData: DispatchFormData) => {
+    if (isExcess) {
+      setShowDispatchModal(false);
+      return;
+    }
     setShowDispatchModal(false);
     setActionState('transmitting');
     
     // Construct the full shipment payload with recipient info and chosen destination
-    const fee = currentTarifa || Number((volumetricWeight * 3.8 + 8).toFixed(2));
+    const fee = effectiveTarifa || currentTarifa || Number((volumetricWeight * 3.8 + 8).toFixed(2));
     const nowTime = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 
     const currentPackage: Shipment = {
@@ -159,11 +210,11 @@ export const WorkstationView: React.FC<Props> = ({
   const handleSimulateNewPackage = () => {
     setIsStable(false);
     const presets = [
-      { w: 14.85, l: 42.0, wi: 35.5, h: 28.0 },
-      { w: 3.2, l: 20.0, wi: 15.0, h: 12.0 },
-      { w: 8.75, l: 34.0, wi: 28.0, h: 22.5 },
-      { w: 22.1, l: 58.0, wi: 44.0, h: 36.0 },
-      { w: 1.1, l: 15.0, wi: 10.0, h: 8.0 },
+      { w: 1.45, l: 18.0, wi: 14.0, h: 12.0, cat: 'PEQUENO', tarifa: 1500 },
+      { w: 4.2, l: 42.0, wi: 35.5, h: 28.0, cat: 'MEDIANO', tarifa: 2800 },
+      { w: 8.75, l: 58.0, wi: 44.0, h: 36.0, cat: 'GRANDE', tarifa: 4200 },
+      { w: 12.5, l: 75.0, wi: 48.0, h: 40.0, cat: 'EXCESO', tarifa: 0 },
+      { w: 1.1, l: 15.0, wi: 10.0, h: 8.0, cat: 'PEQUENO', tarifa: 1500 },
     ];
     const pick = presets[Math.floor(Math.random() * presets.length)];
     setTimeout(() => {
@@ -171,6 +222,8 @@ export const WorkstationView: React.FC<Props> = ({
       setCurrentLength(pick.l);
       setCurrentWidth(pick.wi);
       setCurrentHeight(pick.h);
+      setCurrentCategory(pick.cat);
+      setCurrentTarifa(pick.tarifa);
       setIsStable(true);
       setLatency(Math.floor(15 + Math.random() * 8));
     }, 400);
@@ -252,22 +305,6 @@ export const WorkstationView: React.FC<Props> = ({
                 </button>
               </div>
             )}
-
-            {/* Gateway MQTT status */}
-            <div className="flex items-center gap-space-md bg-surface-container-lowest px-space-md py-space-sm rounded-xl shadow-sm border border-outline-variant/30">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-secondary"></span>
-              </span>
-              <div className="flex flex-col">
-                <span className="font-label-sm text-label-sm text-secondary font-semibold">
-                  Sincronizado vía BLE / MQTT
-                </span>
-                <span className="font-code-telemetry text-code-telemetry text-outline">
-                  Latencia: {latency}ms • Gateway #A4-09
-                </span>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -459,38 +496,63 @@ export const WorkstationView: React.FC<Props> = ({
                 <span className="material-symbols-outlined text-secondary text-[16px]">sensors</span>
                 {arduino.isConnected ? 'Transmisión Serial USB Activa (9600 baud)' : 'Lectura Confirmada del Paquete Actual'}
               </div>
-              <p className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                Listo para emisión de guía de despacho
+              <p
+                className={`font-headline-sm text-headline-sm font-semibold ${
+                  isExcess ? 'text-red-700' : 'text-on-surface'
+                }`}
+              >
+                {isExcess
+                  ? 'No se puede despachar por exceso'
+                  : 'Listo para emisión de guía de despacho'}
               </p>
 
               {/* Arduino Firmware Classification Badge */}
               <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
                 <span
                   className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold ${
-                    currentCategory === 'EXCESO'
+                    isExcess
                       ? 'bg-red-100 text-red-700 border border-red-200'
                       : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   }`}
                 >
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      currentCategory === 'EXCESO' ? 'bg-red-500' : 'bg-emerald-500'
+                      isExcess ? 'bg-red-500' : 'bg-emerald-500'
                     }`}
                   ></span>
-                  Arduino: {currentCategory} {currentTarifa ? `• $${currentTarifa}` : ''}
+                  Arduino: {displayCategory} {!isExcess && effectiveTarifa ? `• $${effectiveTarifa}` : ''}
                 </span>
 
                 <span className="text-[11px] text-outline flex items-center gap-1 bg-surface-container-low px-2.5 py-0.5 rounded-md">
                   <span className="font-semibold">LEDs:</span>
-                  <span className={currentCategory !== 'EXCESO' ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
+                  <span className={!isExcess ? 'text-emerald-600 font-bold' : 'text-slate-400'}>
                     Verde (Pin 11)
                   </span>
                   <span>/</span>
-                  <span className={currentCategory === 'EXCESO' ? 'text-red-600 font-bold' : 'text-slate-400'}>
+                  <span className={isExcess ? 'text-red-600 font-bold' : 'text-slate-400'}>
                     Rojo (Pin 12)
                   </span>
                 </span>
               </div>
+
+              {isExcess && (
+                <div
+                  role="alert"
+                  className="mt-2 w-full bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-xl text-xs flex items-start gap-2.5 text-left"
+                >
+                  <span className="material-symbols-outlined text-red-600 text-[20px] shrink-0 mt-0.5">
+                    block
+                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-bold text-red-900">
+                      Paquete rechazado: no se puede despachar por exceso
+                    </span>
+                    <span>
+                      {excessDetail} No es posible imprimir la etiqueta ni guardar el envío en la base de datos.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {firebaseSyncNotice && (
                 <div className="mt-2 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container/40 text-secondary text-xs font-semibold animate-in fade-in">
@@ -504,14 +566,23 @@ export const WorkstationView: React.FC<Props> = ({
             <button
               id="btn-action"
               onClick={handleActionClick}
-              disabled={actionState !== 'idle'}
-              className="w-full sm:w-auto min-w-[340px] px-space-xl py-space-md rounded-xl bg-secondary text-on-secondary font-headline-sm text-headline-sm font-bold shadow-lg hover:bg-on-secondary-fixed-variant active:scale-[0.99] transition-all flex items-center justify-center gap-space-md group cursor-pointer disabled:opacity-90"
+              disabled={actionState !== 'idle' || isExcess}
+              className={`w-full sm:w-auto min-w-[340px] px-space-xl py-space-md rounded-xl font-headline-sm text-headline-sm font-bold transition-all flex items-center justify-center gap-space-md group ${
+                isExcess
+                  ? 'bg-surface-container text-outline border border-outline-variant/50 shadow-none cursor-not-allowed'
+                  : 'bg-secondary text-on-secondary shadow-lg hover:bg-on-secondary-fixed-variant active:scale-[0.99] cursor-pointer disabled:opacity-90'
+              }`}
               type="button"
+              title={isExcess ? 'No se puede despachar por exceso' : undefined}
             >
               {actionState === 'idle' && (
                 <>
-                  <span className="material-symbols-outlined text-[24px] group-hover:rotate-12 transition-transform">
-                    barcode_scanner
+                  <span
+                    className={`material-symbols-outlined text-[24px] ${
+                      isExcess ? '' : 'group-hover:rotate-12 transition-transform'
+                    }`}
+                  >
+                    {isExcess ? 'block' : 'barcode_scanner'}
                   </span>
                   <span>Calcular Tarifa y Generar Etiqueta</span>
                 </>
@@ -722,6 +793,7 @@ export const WorkstationView: React.FC<Props> = ({
 
       {showSimModal && (
         <WokwiSimulationModal
+          categoryLimits={categoryLimits}
           onClose={() => setShowSimModal(false)}
           onInject={arduino.injectManualData}
         />
@@ -735,8 +807,9 @@ export const WorkstationView: React.FC<Props> = ({
           currentHeight={currentHeight}
           volumeM3={volumeM3}
           volumetricWeight={volumetricWeight}
-          category={currentCategory}
-          tarifa={currentTarifa}
+          category={displayCategory}
+          tarifa={effectiveTarifa}
+          categoryLimits={categoryLimits}
           onClose={() => setShowDispatchModal(false)}
           onSubmit={handleConfirmDispatch}
         />

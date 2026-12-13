@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Shipment, TimeRange } from '../types';
+import { PackageCategoryLimits, DEFAULT_CATEGORY_LIMITS } from '../lib/categoryLimits';
 
 interface Props {
   shipments: Shipment[];
+  categoryLimits?: PackageCategoryLimits;
   loading?: boolean;
   error?: string | null;
   onNavigateToShipments: () => void;
@@ -15,11 +17,24 @@ const RANGE_DAYS: Record<TimeRange, number> = {
   anual: 365,
 };
 
-function classifyShipment(s: Shipment): 'PEQ' | 'MED' | 'GRA' {
-  if (s.weight <= 2.0 && s.length <= 20.0 && s.width <= 20.0 && s.height <= 20.0) {
+function classifyShipment(
+  s: Shipment,
+  limits: PackageCategoryLimits
+): 'PEQ' | 'MED' | 'GRA' {
+  if (
+    s.weight <= limits.pequeno.maxWeightKg &&
+    s.length <= limits.pequeno.maxLengthCm &&
+    s.width <= limits.pequeno.maxWidthCm &&
+    s.height <= limits.pequeno.maxHeightCm
+  ) {
     return 'PEQ';
   }
-  if (s.weight <= 5.0 && s.length <= 50.0 && s.width <= 50.0 && s.height <= 50.0) {
+  if (
+    s.weight <= limits.mediano.maxWeightKg &&
+    s.length <= limits.mediano.maxLengthCm &&
+    s.width <= limits.mediano.maxWidthCm &&
+    s.height <= limits.mediano.maxHeightCm
+  ) {
     return 'MED';
   }
   return 'GRA';
@@ -34,6 +49,7 @@ function formatCurrencyARS(amount: number): string {
 
 export const ExecutiveSummaryView: React.FC<Props> = ({
   shipments,
+  categoryLimits = DEFAULT_CATEGORY_LIMITS,
   loading = false,
   error = null,
   onNavigateToShipments,
@@ -98,7 +114,7 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
 
     const uniqueDestinations = new Set<string>();
     for (const s of inCurrentRange) {
-      const cat = classifyShipment(s);
+      const cat = classifyShipment(s, categoryLimits);
       if (cat === 'PEQ') peqCount++;
       else if (cat === 'MED') medCount++;
       else graCount++;
@@ -174,7 +190,7 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
       graRotate,
       uniqueDestinationsCount: uniqueDestinations.size,
     };
-  }, [shipments, timeRange]);
+  }, [shipments, timeRange, categoryLimits]);
 
   const handleExport = () => {
     setExportNotice('Generando informe ejecutivo consolidado (CSV)...');
@@ -520,7 +536,7 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                   PEQ ({metrics.peqCount})
                 </span>
                 <span className="font-code-telemetry text-code-telemetry text-outline text-[10px]">
-                  ≤ 2 kg
+                  ≤ {categoryLimits.pequeno.maxWeightKg} kg
                 </span>
               </div>
 
@@ -543,7 +559,7 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                   MED ({metrics.medCount})
                 </span>
                 <span className="font-code-telemetry text-code-telemetry text-outline text-[10px]">
-                  ≤ 5 kg
+                  ≤ {categoryLimits.mediano.maxWeightKg} kg
                 </span>
               </div>
 
@@ -566,60 +582,9 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                   GRA ({metrics.graCount})
                 </span>
                 <span className="font-code-telemetry text-code-telemetry text-outline text-[10px]">
-                  &gt; 5 kg
+                  ≤ {categoryLimits.grande.maxWeightKg} kg
                 </span>
               </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Banner: Resumen Operativo en Vivo */}
-        <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm border border-outline-variant/30 flex flex-col md:flex-row md:items-center justify-between gap-space-md">
-          <div className="flex items-center gap-space-md">
-            <div className="w-10 h-10 rounded-full bg-secondary-container/40 flex items-center justify-center text-secondary shrink-0">
-              <span className="material-symbols-outlined text-[22px]">speed</span>
-            </div>
-            <div className="flex flex-col">
-              <span className="font-label-md text-label-md text-on-surface font-semibold">
-                Consolidado Operativo de la Red
-              </span>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">
-                Valores calculados automáticamente desde la colección Firestore
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-space-xl">
-            <div className="flex items-center gap-space-sm">
-              <span className="font-label-sm text-label-sm text-outline uppercase tracking-wider">
-                Ticket Promedio:
-              </span>
-              <span className="font-code-telemetry text-code-telemetry font-bold text-secondary bg-surface-container-low px-2 py-0.5 rounded">
-                {metrics.avgTicketFormatted}
-              </span>
-            </div>
-
-            <div className="w-px h-6 bg-surface-container hidden md:block"></div>
-
-            <div className="flex items-center gap-space-sm">
-              <span className="font-label-sm text-label-sm text-outline uppercase tracking-wider">
-                Destinos Activos:
-              </span>
-              <span className="font-code-telemetry text-code-telemetry font-bold text-on-surface bg-surface-container-low px-2 py-0.5 rounded">
-                {metrics.uniqueDestinationsCount}
-              </span>
-            </div>
-
-            <div className="w-px h-6 bg-surface-container hidden md:block"></div>
-
-            <div className="flex items-center gap-1.5 text-secondary">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-secondary opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span>
-              </span>
-              <span className="font-label-sm text-label-sm font-semibold tracking-wide">
-                {loading ? 'Sincronizando...' : 'En Vivo'}
-              </span>
             </div>
           </div>
         </div>

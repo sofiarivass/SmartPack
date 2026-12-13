@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RecipientInfo } from '../types';
+import { PackageCategoryLimits, classifyPackage } from '../lib/categoryLimits';
 
 export interface DispatchFormData {
   recipient: RecipientInfo;
@@ -16,6 +17,7 @@ interface Props {
   volumetricWeight: number;
   category: string;
   tarifa: number | null;
+  categoryLimits: PackageCategoryLimits;
   onClose: () => void;
   onSubmit: (data: DispatchFormData) => void;
 }
@@ -46,6 +48,7 @@ export const DispatchFormModal: React.FC<Props> = ({
   volumetricWeight,
   category,
   tarifa,
+  categoryLimits,
   onClose,
   onSubmit,
 }) => {
@@ -59,8 +62,22 @@ export const DispatchFormModal: React.FC<Props> = ({
   const lettersOnlyRegex = /^[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ\s'-]+$/;
   const numbersRegex = /\d/;
 
+  const classification = classifyPackage(
+    currentWeight,
+    currentLength,
+    currentWidth,
+    currentHeight,
+    categoryLimits
+  );
+  const isExcess = category.toUpperCase() === 'EXCESO' || classification.isExcess;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    if (isExcess) {
+      setErrorMsg('No se puede despachar por exceso. El paquete supera los límites permitidos.');
+      return;
+    }
 
     const cleanNombre = nombre.trim();
     const cleanApellido = apellido.trim();
@@ -177,10 +194,20 @@ export const DispatchFormModal: React.FC<Props> = ({
                   {category}
                 </span>
                 <span className="font-bold text-on-surface text-xs">
-                  {tarifa ? `$${tarifa}` : `€${calculatedFee}`}
+                  ${tarifa ?? calculatedFee}
                 </span>
               </div>
             </div>
+
+            {/* Excess Warning */}
+            {isExcess && (
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2 animate-in fade-in">
+                <span className="material-symbols-outlined text-[18px] text-red-600">block</span>
+                <span>
+                  No se puede despachar por exceso. No es posible guardar el envío ni generar la etiqueta.
+                </span>
+              </div>
+            )}
 
             {/* Error Message */}
             {errorMsg && (
@@ -367,9 +394,16 @@ export const DispatchFormModal: React.FC<Props> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 bg-secondary text-white rounded-xl text-xs font-bold hover:bg-secondary/90 transition-all flex items-center gap-1.5 shadow-md cursor-pointer"
+              disabled={isExcess}
+              className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                isExcess
+                  ? 'bg-surface-container text-outline cursor-not-allowed shadow-none'
+                  : 'bg-secondary text-white hover:bg-secondary/90 shadow-md cursor-pointer'
+              }`}
             >
-              <span className="material-symbols-outlined text-[18px]">barcode_scanner</span>
+              <span className="material-symbols-outlined text-[18px]">
+                {isExcess ? 'block' : 'barcode_scanner'}
+              </span>
               <span>Confirmar y Generar Etiqueta</span>
             </button>
           </div>

@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import JsBarcode from 'jsbarcode';
 import { Shipment } from '../types';
 import { SmartPackLogo } from './SmartPackLogo';
+import { downloadThermalLabelPdf, generateQrDataUrl } from '../lib/labelPdf';
 
 interface Props {
   shipment: Shipment;
@@ -10,6 +12,51 @@ interface Props {
 
 export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
   const [copiedZPL, setCopiedZPL] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const barcodeSvgRef = useRef<SVGSVGElement | null>(null);
+
+  // Mark body while modal is open so @media print isolates only the thermal label on 1 page
+  useEffect(() => {
+    document.body.classList.add('has-label-modal');
+    return () => {
+      document.body.classList.remove('has-label-modal');
+    };
+  }, []);
+
+  // Render real scannable CODE128 barcode as crisp SVG (always visible in print and screen)
+  useEffect(() => {
+    if (barcodeSvgRef.current) {
+      try {
+        JsBarcode(barcodeSvgRef.current, shipment.id, {
+          format: 'CODE128',
+          lineColor: '#000000',
+          background: 'transparent',
+          width: 2,
+          height: 52,
+          displayValue: false,
+          margin: 4,
+        });
+      } catch (err) {
+        console.warn('Error generando código de barras:', err);
+      }
+    }
+  }, [shipment.id]);
+
+  // Generate real scannable QR code data URL
+  useEffect(() => {
+    let active = true;
+    generateQrDataUrl(shipment)
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch((err) => {
+        console.warn('Error generando código QR:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [shipment]);
 
   const zplCode = `^XA
 ^FO50,45^A0N,38,38^FDSmartPack IoT Logistics^FS
@@ -28,15 +75,25 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
     setTimeout(() => setCopiedZPL(false), 2000);
   };
 
+  const handleDownloadPdf = async () => {
+    if (downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadThermalLabelPdf(shipment);
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const handlePrint = () => {
     window.print();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
-      <div className="bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden my-auto">
-        {/* Modal Header */}
-        <div className="shrink-0 flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b border-surface-container bg-surface-container-low/50">
+    <div className="label-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200 overflow-y-auto">
+      <div className="label-modal-card bg-surface-container-lowest rounded-2xl shadow-2xl border border-surface-container max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden my-auto">
+        {/* Modal Header (hidden in print) */}
+        <div className="label-modal-chrome shrink-0 flex items-center justify-between px-5 py-3 sm:px-6 sm:py-4 border-b border-surface-container bg-surface-container-low/50">
           <div className="flex items-center gap-2">
             <span className="material-symbols-outlined text-secondary text-[24px]">
               verified
@@ -65,8 +122,11 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
         </div>
 
         {/* Physical Thermal Label Preview */}
-        <div className="p-4 sm:p-6 bg-surface-container-low/30 flex flex-col items-center overflow-y-auto flex-1 min-h-0 overscroll-contain">
-          <div className="w-full max-w-sm bg-white border-2 border-dashed border-outline-variant rounded-xl p-5 shadow-sm text-black font-mono flex flex-col gap-3">
+        <div className="label-modal-body p-4 sm:p-6 bg-surface-container-low/30 flex flex-col items-center overflow-y-auto flex-1 min-h-0 overscroll-contain">
+          <div
+            id="smartpack-thermal-label"
+            className="w-full max-w-sm bg-white border-2 border-dashed border-outline-variant rounded-xl p-5 shadow-sm text-black font-mono flex flex-col gap-3"
+          >
             {/* Label Header */}
             <div className="flex items-center justify-between pb-2 border-b-2 border-black">
               <div className="flex items-center">
@@ -77,19 +137,13 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
               </span>
             </div>
 
-            {/* Barcode Simulated Lines */}
+            {/* Real Scannable CODE128 Barcode SVG */}
             <div className="flex flex-col items-center py-2 bg-slate-50 border border-slate-200 rounded p-2">
-              <div className="w-full h-14 flex items-center justify-between gap-[2px] px-2 overflow-hidden">
-                {Array.from({ length: 48 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-full bg-black"
-                    style={{
-                      width: i % 3 === 0 ? '4px' : i % 2 === 0 ? '2px' : '1px',
-                    }}
-                  />
-                ))}
-              </div>
+              <svg
+                ref={barcodeSvgRef}
+                className="w-full max-w-[260px] h-14 block"
+                aria-label={`Código de barras ${shipment.id}`}
+              />
               <span className="font-mono text-xs font-bold tracking-widest mt-1 text-black">
                 *{shipment.id}*
               </span>
@@ -100,13 +154,13 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
               <span className="text-[9px] text-slate-500 uppercase block font-bold">
                 RECEPTOR DEL PAQUETE (DESTINATARIO)
               </span>
-              <div className="flex items-center justify-between mt-0.5">
+              <div className="flex items-center justify-between gap-2 mt-0.5">
                 <span className="font-bold text-black truncate">
                   {shipment.recipient
                     ? `${shipment.recipient.nombre} ${shipment.recipient.apellido}`
                     : shipment.client || 'Cliente General'}
                 </span>
-                <span className="font-mono text-[11px] font-bold text-secondary">
+                <span className="font-mono text-[11px] font-bold text-secondary shrink-0">
                   DNI: {shipment.recipient?.dni || 'REG-IOT'}
                 </span>
               </div>
@@ -118,10 +172,10 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
                 <span className="text-[10px] text-slate-500 uppercase block font-semibold">
                   ORIGEN (FIJO)
                 </span>
-                <span className="font-semibold block truncate">
+                <span className="font-semibold block leading-snug">
                   {shipment.origin.hub}
                 </span>
-                <span className="text-[10px] text-slate-600 block">
+                <span className="text-[10px] text-slate-600 block mt-0.5">
                   Operador: Elena Morales
                 </span>
               </div>
@@ -129,10 +183,10 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
                 <span className="text-[10px] text-slate-500 uppercase block font-semibold">
                   DESTINO
                 </span>
-                <span className="font-semibold block truncate text-secondary">
+                <span className="font-semibold block leading-snug text-secondary">
                   {shipment.destination.hub}
                 </span>
-                <span className="text-[10px] text-slate-600 block">
+                <span className="text-[10px] text-slate-600 block mt-0.5">
                   {shipment.destination.estimatedDelivery}
                 </span>
               </div>
@@ -144,7 +198,7 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
                 <span className="text-[9px] text-slate-500 block uppercase font-bold">
                   PESO REAL
                 </span>
-                <span className="font-bold">{shipment.weight} kg</span>
+                <span className="font-bold">{shipment.weight.toFixed(2)} kg</span>
               </div>
               <div>
                 <span className="text-[9px] text-slate-500 block uppercase font-bold">
@@ -164,66 +218,78 @@ export const LabelModal: React.FC<Props> = ({ shipment, onClose, onTrack }) => {
               </div>
             </div>
 
-            {/* Bottom QR Code representation */}
-            <div className="flex items-center justify-between pt-1">
+            {/* Bottom Real Scannable QR Code */}
+            <div className="flex items-center justify-between gap-2 pt-1">
               <div className="flex flex-col text-[10px] text-slate-600 font-sans">
                 <span>SENSOR: SmartPack v4 Active BLE</span>
                 <span>TELEMETRÍA: Temp + Shock + E-Seal</span>
-                <span className="font-bold text-black mt-0.5">
-                  TARIFA CALCULADA: €{shipment.shippingFee || 38.5}
+                <span className="font-bold text-black mt-1 text-xs">
+                  TARIFA CALCULADA: ${(shipment.shippingFee ?? 0).toLocaleString('es-AR')}
                 </span>
               </div>
-              {/* Simulated QR matrix */}
-              <div className="w-12 h-12 bg-black p-1 rounded flex flex-wrap gap-[1px]">
-                <div className="w-full h-full bg-white p-[2px] flex flex-wrap gap-[1px]">
-                  {Array.from({ length: 25 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-[5px] h-[5px] ${
-                        i % 2 === 0 || i === 0 || i === 4 || i === 20 || i === 24
-                          ? 'bg-black'
-                          : 'bg-transparent'
-                      }`}
-                    />
-                  ))}
-                </div>
+              <div className="w-16 h-16 bg-white border border-slate-900 p-1 rounded flex items-center justify-center shrink-0">
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt={`QR de rastreo ${shipment.id}`}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <span className="text-[9px] text-slate-400">QR</span>
+                )}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Modal Actions */}
-        <div className="shrink-0 p-3 sm:p-4 border-t border-surface-container bg-surface-container-lowest flex items-center justify-between gap-3">
-          <button
-            onClick={handleCopyZPL}
-            className="px-4 py-2 border border-surface-container rounded-lg text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors flex items-center gap-1.5 cursor-pointer"
-            type="button"
-          >
-            <span className="material-symbols-outlined text-[16px]">
-              {copiedZPL ? 'check' : 'content_copy'}
-            </span>
-            <span>{copiedZPL ? '¡Código ZPL Copiado!' : 'Copiar ZPL Raw'}</span>
-          </button>
+        {/* Modal Actions (hidden in print) */}
+        <div className="label-modal-chrome shrink-0 p-3 sm:p-4 border-t border-surface-container bg-surface-container-lowest flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={handleCopyZPL}
+              className="px-3 py-2 border border-surface-container rounded-lg text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors flex items-center gap-1.5 cursor-pointer"
+              type="button"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {copiedZPL ? 'check' : 'content_copy'}
+              </span>
+              <span>{copiedZPL ? 'Copiado' : 'ZPL'}</span>
+            </button>
 
-          <div className="flex items-center gap-2">
             <button
               onClick={() => {
                 onClose();
                 onTrack(shipment.id);
               }}
-              className="px-4 py-2 rounded-lg text-xs font-semibold text-secondary hover:bg-secondary-container/30 transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-2 rounded-lg text-xs font-semibold text-secondary hover:bg-secondary-container/30 transition-colors flex items-center gap-1.5 cursor-pointer"
               type="button"
             >
               <span className="material-symbols-outlined text-[16px]">travel_explore</span>
-              <span>Rastrear en Vivo</span>
+              <span>Rastrear</span>
             </button>
+          </div>
+
+          <div className="flex items-center gap-2">
             <button
               onClick={handlePrint}
-              className="px-4 py-2 bg-secondary text-white rounded-lg text-xs font-semibold hover:bg-secondary/90 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="px-3 py-2 border border-outline-variant/60 rounded-lg text-xs font-semibold text-on-surface hover:bg-surface-container-low transition-colors flex items-center gap-1.5 cursor-pointer"
               type="button"
+              title="Imprimir solo la etiqueta"
             >
               <span className="material-symbols-outlined text-[16px]">print</span>
-              <span>Imprimir Etiqueta</span>
+              <span>Imprimir</span>
+            </button>
+
+            <button
+              onClick={handleDownloadPdf}
+              disabled={downloadingPdf}
+              className="px-4 py-2 bg-secondary text-white rounded-lg text-xs font-semibold hover:bg-secondary/90 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-70"
+              type="button"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {downloadingPdf ? 'progress_activity' : 'download'}
+              </span>
+              <span>{downloadingPdf ? 'Generando...' : 'Descargar PDF'}</span>
             </button>
           </div>
         </div>

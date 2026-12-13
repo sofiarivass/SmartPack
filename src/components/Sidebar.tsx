@@ -96,47 +96,6 @@ export const Sidebar: React.FC<Props> = ({
           })}
         </nav>
       </div>
-
-      {/* Footer telemetry status */}
-      <div className="px-space-md flex flex-col gap-space-md">
-        <div
-          onClick={() => onSelectView('administracion')}
-          className={`bg-surface-container-low p-space-md rounded-xl flex items-center ${
-            collapsed ? 'justify-center' : 'justify-between'
-          } cursor-pointer hover:bg-surface-container transition-colors`}
-          title="Gateway Mesh v4.12.0 • 99.9%"
-        >
-          <div className="flex items-center gap-space-sm overflow-hidden">
-            <span className="material-symbols-outlined text-secondary text-[20px] shrink-0">
-              hub
-            </span>
-            {!collapsed && (
-              <div className="flex flex-col min-w-0">
-                <span className="font-label-sm text-label-sm text-on-surface font-semibold truncate">
-                  Gateway Mesh
-                </span>
-                <span className="font-code-telemetry text-code-telemetry text-on-surface-variant truncate">
-                  v4.12.0 • 99.9%
-                </span>
-              </div>
-            )}
-          </div>
-          {!collapsed && (
-            <span className="w-2 h-2 rounded-full bg-secondary ring-4 ring-secondary-container/40 shrink-0"></span>
-          )}
-        </div>
-
-        {!collapsed && (
-          <div className="flex items-center justify-between px-space-sm">
-            <span className="font-label-sm text-label-sm text-outline">
-              SmartPack Telematics
-            </span>
-            <span className="font-code-telemetry text-code-telemetry text-outline">
-              {pingsPerMin} Pings/m
-            </span>
-          </div>
-        )}
-      </div>
     </aside>
   );
 };

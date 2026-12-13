@@ -477,59 +477,6 @@ export const TrackingView: React.FC<Props> = ({
                 </div>
               </div>
             </div>
-
-            {/* MICRO-TELEMETRÍA EN TIEMPO REAL (TARJETAS MINIMALISTAS) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-10 mt-8 border-t border-surface-container">
-              {/* Temp */}
-              <div className="p-3.5 rounded-lg bg-surface-container-low flex items-center gap-3">
-                <span className="material-symbols-outlined text-secondary text-[22px]">
-                  thermostat
-                </span>
-                <div>
-                  <div className="font-label-sm text-label-sm text-outline">Temperatura Interna</div>
-                  <div className="font-body-md text-body-md text-on-surface font-semibold">
-                    {matchedShipment.telemetry.internalTemp} °C{' '}
-                    <span className="font-label-sm text-label-sm text-secondary font-normal">
-                      ({matchedShipment.telemetry.tempStatus})
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Battery */}
-              <div className="p-3.5 rounded-lg bg-surface-container-low flex items-center gap-3">
-                <span className="material-symbols-outlined text-secondary text-[22px]">
-                  battery_charging_90
-                </span>
-                <div>
-                  <div className="font-label-sm text-label-sm text-outline">
-                    Autonomía Tracker IoT
-                  </div>
-                  <div className="font-body-md text-body-md text-on-surface font-semibold">
-                    {matchedShipment.telemetry.trackerBatteryPercent}%{' '}
-                    <span className="font-label-sm text-label-sm text-outline font-normal">
-                      ({matchedShipment.telemetry.trackerRemainingDays} días restantes)
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Electronic Seal */}
-              <div className="p-3.5 rounded-lg bg-surface-container-low flex items-center gap-3">
-                <span className="material-symbols-outlined text-secondary text-[22px]">
-                  format_image_left
-                </span>
-                <div>
-                  <div className="font-label-sm text-label-sm text-outline">Sello Electrónico</div>
-                  <div className="font-body-md text-body-md text-on-surface font-semibold">
-                    {matchedShipment.telemetry.electronicSeal}{' '}
-                    <span className="font-label-sm text-label-sm text-secondary font-normal">
-                      ({matchedShipment.telemetry.sealStatus})
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
           </section>
         )}
 
