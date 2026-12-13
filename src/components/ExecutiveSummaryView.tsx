@@ -1,91 +1,198 @@
-import React, { useState } from 'react';
-import { TimeRange } from '../types';
+import React, { useMemo, useState } from 'react';
+import { Shipment, TimeRange } from '../types';
 
 interface Props {
+  shipments: Shipment[];
+  loading?: boolean;
+  error?: string | null;
   onNavigateToShipments: () => void;
   onNavigateToTracking?: (id: string) => void;
 }
 
+const RANGE_DAYS: Record<TimeRange, number> = {
+  '30d': 30,
+  trimestre: 90,
+  anual: 365,
+};
+
+function classifyShipment(s: Shipment): 'PEQ' | 'MED' | 'GRA' {
+  if (s.weight <= 2.0 && s.length <= 20.0 && s.width <= 20.0 && s.height <= 20.0) {
+    return 'PEQ';
+  }
+  if (s.weight <= 5.0 && s.length <= 50.0 && s.width <= 50.0 && s.height <= 50.0) {
+    return 'MED';
+  }
+  return 'GRA';
+}
+
+function formatCurrencyARS(amount: number): string {
+  return `$${amount.toLocaleString('es-AR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export const ExecutiveSummaryView: React.FC<Props> = ({
+  shipments,
+  loading = false,
+  error = null,
   onNavigateToShipments,
 }) => {
   const [timeRange, setTimeRange] = useState<TimeRange>('30d');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
-  const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
+  const [hoveredCategory, setHoveredCategory] = useState<'PEQ' | 'MED' | 'GRA' | null>(null);
 
-  // Dynamic metrics depending on selected range
-  const metrics = {
-    '30d': {
-      revenue: '€148,920.00',
-      revenueDelta: '+14.2% vs mes anterior',
-      projectedPerformance: '96.8%',
-      performanceWidth: '96.8%',
-      shipmentsCount: '24,850',
-      shipmentsDelta: '+8.6% volumen',
-      accuracyText: 'Calibrado (0.01g)',
-      scaleWidth: '99.4%',
-      chartTotal: '24.8k',
-      peqPercent: '52%',
-      medPercent: '34%',
-      graPercent: '14%',
-      scanEfficiency: '99.8%',
-      avgCubingTime: '1.4s',
-    },
-    trimestre: {
-      revenue: '€432,650.00',
-      revenueDelta: '+18.7% vs trim anterior',
-      projectedPerformance: '98.2%',
-      performanceWidth: '98.2%',
-      shipmentsCount: '72,190',
-      shipmentsDelta: '+12.4% volumen',
-      accuracyText: 'Calibrado (0.01g)',
-      scaleWidth: '99.7%',
-      chartTotal: '72.2k',
-      peqPercent: '54%',
-      medPercent: '33%',
-      graPercent: '13%',
-      scanEfficiency: '99.9%',
-      avgCubingTime: '1.3s',
-    },
-    anual: {
-      revenue: '€1,745,800.00',
-      revenueDelta: '+24.1% vs año anterior',
-      projectedPerformance: '99.1%',
-      performanceWidth: '99.1%',
-      shipmentsCount: '291,400',
-      shipmentsDelta: '+19.3% volumen',
-      accuracyText: 'Certificado ENAC',
-      scaleWidth: '99.8%',
-      chartTotal: '291k',
-      peqPercent: '50%',
-      medPercent: '35%',
-      graPercent: '15%',
-      scanEfficiency: '99.8%',
-      avgCubingTime: '1.4s',
-    },
-  }[timeRange];
+  const metrics = useMemo(() => {
+    const now = Date.now();
+    const days = RANGE_DAYS[timeRange];
+    const msWindow = days * 24 * 60 * 60 * 1000;
+    const currentStart = now - msWindow;
+    const prevStart = now - msWindow * 2;
+
+    const inCurrentRange: Shipment[] = [];
+    const inPreviousRange: Shipment[] = [];
+
+    for (const s of shipments) {
+      if (!s.createdAt) {
+        // Records without createdAt are included in the active period
+        inCurrentRange.push(s);
+        continue;
+      }
+      const ts = Date.parse(s.createdAt);
+      if (Number.isNaN(ts) || ts >= currentStart) {
+        inCurrentRange.push(s);
+      } else if (ts >= prevStart && ts < currentStart) {
+        inPreviousRange.push(s);
+      }
+    }
+
+    const totalCount = inCurrentRange.length;
+    const prevCount = inPreviousRange.length;
+
+    const totalRevenue = inCurrentRange.reduce(
+      (acc, s) => acc + (typeof s.shippingFee === 'number' && !Number.isNaN(s.shippingFee) ? s.shippingFee : 0),
+      0
+    );
+    const prevRevenue = inPreviousRange.reduce(
+      (acc, s) => acc + (typeof s.shippingFee === 'number' && !Number.isNaN(s.shippingFee) ? s.shippingFee : 0),
+      0
+    );
+
+    const avgTicket = totalCount > 0 ? totalRevenue / totalCount : 0;
+    const billedCount = inCurrentRange.filter((s) => (s.shippingFee || 0) > 0).length;
+    const billedPercent = totalCount > 0 ? Math.round((billedCount / totalCount) * 100) : 0;
+
+    const totalWeight = inCurrentRange.reduce((acc, s) => acc + (s.weight || 0), 0);
+    const avgWeight = totalCount > 0 ? totalWeight / totalCount : 0;
+    const totalVolumeM3 = inCurrentRange.reduce((acc, s) => acc + (s.volumeM3 || 0), 0);
+
+    const validMeasurementsCount = inCurrentRange.filter(
+      (s) => s.weight > 0 && s.length > 0 && s.width > 0 && s.height > 0
+    ).length;
+    const validMeasurementsPercent =
+      totalCount > 0 ? Math.round((validMeasurementsCount / totalCount) * 100) : 0;
+
+    let peqCount = 0;
+    let medCount = 0;
+    let graCount = 0;
+
+    const uniqueDestinations = new Set<string>();
+    for (const s of inCurrentRange) {
+      const cat = classifyShipment(s);
+      if (cat === 'PEQ') peqCount++;
+      else if (cat === 'MED') medCount++;
+      else graCount++;
+
+      if (s.destination?.hub) {
+        uniqueDestinations.add(s.destination.hub);
+      }
+    }
+
+    const peqFrac = totalCount > 0 ? peqCount / totalCount : 0;
+    const medFrac = totalCount > 0 ? medCount / totalCount : 0;
+    const graFrac = totalCount > 0 ? graCount / totalCount : 0;
+
+    const peqPercent = Math.round(peqFrac * 100);
+    const medPercent = Math.round(medFrac * 100);
+    const graPercent = totalCount > 0 ? Math.max(0, 100 - peqPercent - medPercent) : 0;
+
+    const formatDelta = (curr: number, prev: number, fallback: string) => {
+      if (prev > 0) {
+        const diffPct = ((curr - prev) / prev) * 100;
+        const sign = diffPct >= 0 ? '+' : '';
+        return `${sign}${diffPct.toFixed(1)}% vs período ant.`;
+      }
+      return fallback;
+    };
+
+    const revenueDelta = formatDelta(
+      totalRevenue,
+      prevRevenue,
+      totalCount > 0 ? `Prom: ${formatCurrencyARS(avgTicket)}` : 'Sin registros'
+    );
+
+    const shipmentsDelta = formatDelta(
+      totalCount,
+      prevCount,
+      totalCount > 0 ? `${totalWeight.toFixed(2)} kg totales` : '0 envíos'
+    );
+
+    const circumference = 2 * Math.PI * 38; // ~238.76
+    const peqOffset = circumference * (1 - peqFrac);
+    const medOffset = circumference * (1 - medFrac);
+    const graOffset = circumference * (1 - graFrac);
+
+    const medRotate = peqFrac * 360;
+    const graRotate = (peqFrac + medFrac) * 360;
+
+    return {
+      totalCount,
+      totalRevenue,
+      revenueFormatted: formatCurrencyARS(totalRevenue),
+      revenueDelta,
+      avgTicketFormatted: formatCurrencyARS(avgTicket),
+      billedCount,
+      billedPercent,
+      shipmentsCountFormatted: totalCount.toLocaleString('es-AR'),
+      shipmentsDelta,
+      totalWeight,
+      avgWeight,
+      totalVolumeM3,
+      validMeasurementsCount,
+      validMeasurementsPercent,
+      peqCount,
+      medCount,
+      graCount,
+      peqPercent,
+      medPercent,
+      graPercent,
+      circumference,
+      peqOffset,
+      medOffset,
+      graOffset,
+      medRotate,
+      graRotate,
+      uniqueDestinationsCount: uniqueDestinations.size,
+    };
+  }, [shipments, timeRange]);
 
   const handleExport = () => {
-    setExportNotice('Generando informe ejecutivo consolidado (PDF/CSV)...');
+    setExportNotice('Generando informe ejecutivo consolidado (CSV)...');
     setTimeout(() => {
-      // Simulate file download
       const csvContent =
-        'data:text/csv;charset=utf-8,Periodo,Ingresos,Envios,Eficiencia_Escaneo,Precision_Basculas\n' +
-        `${timeRange},${metrics.revenue.replace('€', '').replace(',', '')},${metrics.shipmentsCount.replace(',', '')},${metrics.scanEfficiency},${metrics.accuracyText}\n`;
+        'data:text/csv;charset=utf-8,Periodo,Ingresos_ARS,Total_Envios,Peso_Total_KG,Volumen_Total_M3,PEQ,MED,GRA,Destinos_Activos\n' +
+        `${timeRange},${metrics.totalRevenue.toFixed(2)},${metrics.totalCount},${metrics.totalWeight.toFixed(2)},${metrics.totalVolumeM3.toFixed(3)},${metrics.peqCount},${metrics.medCount},${metrics.graCount},${metrics.uniqueDestinationsCount}\n`;
       const encodedUri = encodeURI(csvContent);
       const link = document.createElement('a');
       link.setAttribute('href', encodedUri);
-      link.setAttribute(
-        'download',
-        `SmartPack_Informe_Ejecutivo_${timeRange}.csv`
-      );
+      link.setAttribute('download', `SmartPack_Informe_Ejecutivo_${timeRange}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
 
       setExportNotice('¡Informe exportado con éxito!');
       setTimeout(() => setExportNotice(null), 2500);
-    }, 600);
+    }, 300);
   };
 
   return (
@@ -97,14 +204,14 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
             <div className="flex items-center gap-space-sm">
               <span className="w-2 h-2 rounded-full bg-secondary"></span>
               <span className="font-label-sm text-label-sm text-outline uppercase tracking-wider">
-                Métricas Ejecutivas • Nodo Global
+                Métricas Ejecutivas • Firestore en Tiempo Real
               </span>
             </div>
             <h2 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">
               Resumen de Rendimiento y Operaciones
             </h2>
             <p className="font-body-md text-body-md text-on-surface-variant max-w-2xl">
-              Métricas consolidadas de logística y clasificación inteligente en tiempo real.
+              Métricas calculadas en vivo a partir de los envíos registrados en tu base de datos Firestore.
             </p>
           </div>
 
@@ -155,6 +262,14 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Error banner if Firestore failed */}
+        {error && (
+          <div className="bg-error-container/40 border border-error/30 text-error px-4 py-2.5 rounded-xl text-xs font-medium flex items-center gap-2">
+            <span className="material-symbols-outlined text-[18px]">error</span>
+            <span>Error al sincronizar métricas desde Firestore: {error}</span>
+          </div>
+        )}
+
         {/* Notification pill if export clicked */}
         {exportNotice && (
           <div className="bg-secondary-container/30 border border-secondary/30 text-secondary px-4 py-2 rounded-xl text-sm font-medium flex items-center justify-between animate-in fade-in duration-200">
@@ -186,30 +301,34 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
               </div>
               <span className="inline-flex items-center gap-1 bg-secondary-container/40 text-secondary px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold">
                 <span className="material-symbols-outlined text-[14px]">trending_up</span>
-                {metrics.revenueDelta}
+                {loading ? '...' : metrics.revenueDelta}
               </span>
             </div>
 
             <div className="my-space-lg flex flex-col gap-space-xs">
               <div className="font-metric-xl text-metric-xl text-primary font-bold tracking-tight">
-                {metrics.revenue}
+                {loading ? '...' : metrics.revenueFormatted}
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant">
-                Facturación directa por tarifas y pesaje dinámico.
+                {metrics.totalCount > 0
+                  ? `Facturación real acumulada sobre ${metrics.totalCount} ${
+                      metrics.totalCount === 1 ? 'envío registrado' : 'envíos registrados'
+                    }.`
+                  : 'Generá etiquetas en la pestaña Envíos para comenzar a sumar facturación.'}
               </p>
             </div>
 
             <div className="pt-space-md bg-surface-container-low/50 -mx-space-xl -mb-space-xl px-space-xl pb-space-lg mt-auto border-t border-surface-container/30">
               <div className="flex items-center justify-between text-outline font-label-sm text-label-sm mb-2">
-                <span>Rendimiento proyectado mensual</span>
+                <span>Envíos tarifados ({metrics.billedCount}/{metrics.totalCount})</span>
                 <span className="font-code-telemetry text-code-telemetry text-on-surface font-semibold">
-                  {metrics.projectedPerformance}
+                  {metrics.billedPercent}%
                 </span>
               </div>
               <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
                 <div
                   className="bg-secondary h-full rounded-full transition-all duration-700"
-                  style={{ width: metrics.performanceWidth }}
+                  style={{ width: `${metrics.billedPercent}%` }}
                 ></div>
               </div>
             </div>
@@ -231,31 +350,33 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                 </span>
               </div>
               <span className="inline-flex items-center gap-1 bg-secondary-container/40 text-secondary px-2.5 py-1 rounded-full font-label-sm text-label-sm font-semibold">
-                <span className="material-symbols-outlined text-[14px]">arrow_upward</span>
-                {metrics.shipmentsDelta}
+                <span className="material-symbols-outlined text-[14px]">scale</span>
+                {loading ? '...' : metrics.shipmentsDelta}
               </span>
             </div>
 
             <div className="my-space-lg flex flex-col gap-space-xs">
               <div className="font-metric-xl text-metric-xl text-primary font-bold tracking-tight">
-                {metrics.shipmentsCount}
+                {loading ? '...' : metrics.shipmentsCountFormatted}
               </div>
               <p className="font-body-sm text-body-sm text-on-surface-variant">
-                99.4% clasificados mediante básculas IoT sin intervención manual.
+                {metrics.totalCount > 0
+                  ? `Peso promedio: ${metrics.avgWeight.toFixed(2)} kg • Volumen acumulado: ${metrics.totalVolumeM3.toFixed(3)} m³.`
+                  : 'Todavía no hay envíos en Firestore dentro de este período.'}
               </p>
             </div>
 
             <div className="pt-space-md bg-surface-container-low/50 -mx-space-xl -mb-space-xl px-space-xl pb-space-lg mt-auto border-t border-surface-container/30">
               <div className="flex items-center justify-between text-outline font-label-sm text-label-sm mb-2">
-                <span>Precisión de básculas dinámicas</span>
+                <span>Mediciones IoT completas</span>
                 <span className="font-code-telemetry text-code-telemetry text-secondary font-semibold">
-                  {metrics.accuracyText}
+                  {metrics.validMeasurementsPercent}% ({metrics.validMeasurementsCount}/{metrics.totalCount})
                 </span>
               </div>
               <div className="w-full bg-surface-container h-1.5 rounded-full overflow-hidden">
                 <div
                   className="bg-primary-container h-full rounded-full transition-all duration-700"
-                  style={{ width: metrics.scaleWidth }}
+                  style={{ width: `${metrics.validMeasurementsPercent}%` }}
                 ></div>
               </div>
             </div>
@@ -294,53 +415,59 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                   stroke="currentColor"
                   strokeWidth="14"
                 ></circle>
-                {/* Segment 1: Secondary (52% PEQ) */}
-                <circle
-                  className="text-secondary transition-all duration-500 cursor-pointer hover:opacity-90"
-                  cx="50"
-                  cy="50"
-                  fill="transparent"
-                  r="38"
-                  stroke="currentColor"
-                  strokeDasharray="238.76"
-                  strokeDashoffset="114.6"
-                  strokeLinecap="round"
-                  strokeWidth="14"
-                  onMouseEnter={() => setHoveredCategory('PEQ')}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                ></circle>
-                {/* Segment 2: Primary Container (34% MED) */}
-                <circle
-                  className="text-primary-container transition-all duration-500 cursor-pointer hover:opacity-90"
-                  cx="50"
-                  cy="50"
-                  fill="transparent"
-                  r="38"
-                  stroke="currentColor"
-                  strokeDasharray="238.76"
-                  strokeDashoffset="157.58"
-                  strokeLinecap="round"
-                  strokeWidth="14"
-                  transform="rotate(187.2 50 50)"
-                  onMouseEnter={() => setHoveredCategory('MED')}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                ></circle>
-                {/* Segment 3: Tertiary Fixed Dim (14% GRA) */}
-                <circle
-                  className="text-tertiary-fixed-dim transition-all duration-500 cursor-pointer hover:opacity-90"
-                  cx="50"
-                  cy="50"
-                  fill="transparent"
-                  r="38"
-                  stroke="currentColor"
-                  strokeDasharray="238.76"
-                  strokeDashoffset="205.33"
-                  strokeLinecap="round"
-                  strokeWidth="14"
-                  transform="rotate(309.6 50 50)"
-                  onMouseEnter={() => setHoveredCategory('GRA')}
-                  onMouseLeave={() => setHoveredCategory(null)}
-                ></circle>
+                {/* Segment 1: Secondary (PEQ) */}
+                {metrics.peqCount > 0 && (
+                  <circle
+                    className="text-secondary transition-all duration-500 cursor-pointer hover:opacity-90"
+                    cx="50"
+                    cy="50"
+                    fill="transparent"
+                    r="38"
+                    stroke="currentColor"
+                    strokeDasharray={metrics.circumference}
+                    strokeDashoffset={metrics.peqOffset}
+                    strokeLinecap="butt"
+                    strokeWidth="14"
+                    onMouseEnter={() => setHoveredCategory('PEQ')}
+                    onMouseLeave={() => setHoveredCategory(null)}
+                  ></circle>
+                )}
+                {/* Segment 2: Primary Container (MED) */}
+                {metrics.medCount > 0 && (
+                  <circle
+                    className="text-primary-container transition-all duration-500 cursor-pointer hover:opacity-90"
+                    cx="50"
+                    cy="50"
+                    fill="transparent"
+                    r="38"
+                    stroke="currentColor"
+                    strokeDasharray={metrics.circumference}
+                    strokeDashoffset={metrics.medOffset}
+                    strokeLinecap="butt"
+                    strokeWidth="14"
+                    transform={`rotate(${metrics.medRotate} 50 50)`}
+                    onMouseEnter={() => setHoveredCategory('MED')}
+                    onMouseLeave={() => setHoveredCategory(null)}
+                  ></circle>
+                )}
+                {/* Segment 3: Tertiary Fixed Dim (GRA) */}
+                {metrics.graCount > 0 && (
+                  <circle
+                    className="text-tertiary-fixed-dim transition-all duration-500 cursor-pointer hover:opacity-90"
+                    cx="50"
+                    cy="50"
+                    fill="transparent"
+                    r="38"
+                    stroke="currentColor"
+                    strokeDasharray={metrics.circumference}
+                    strokeDashoffset={metrics.graOffset}
+                    strokeLinecap="butt"
+                    strokeWidth="14"
+                    transform={`rotate(${metrics.graRotate} 50 50)`}
+                    onMouseEnter={() => setHoveredCategory('GRA')}
+                    onMouseLeave={() => setHoveredCategory(null)}
+                  ></circle>
+                )}
               </svg>
 
               {/* Center Donut Label */}
@@ -348,14 +475,26 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                 <span className="font-headline-sm text-headline-sm text-on-surface font-bold leading-none">
                   {hoveredCategory
                     ? hoveredCategory === 'PEQ'
-                      ? metrics.peqPercent
+                      ? `${metrics.peqPercent}%`
                       : hoveredCategory === 'MED'
-                      ? metrics.medPercent
-                      : metrics.graPercent
-                    : metrics.chartTotal}
+                      ? `${metrics.medPercent}%`
+                      : `${metrics.graPercent}%`
+                    : loading
+                    ? '...'
+                    : metrics.totalCount}
                 </span>
                 <span className="font-label-sm text-label-sm text-outline mt-0.5">
-                  {hoveredCategory ? hoveredCategory : 'Paquetes'}
+                  {hoveredCategory
+                    ? `${hoveredCategory} (${
+                        hoveredCategory === 'PEQ'
+                          ? metrics.peqCount
+                          : hoveredCategory === 'MED'
+                          ? metrics.medCount
+                          : metrics.graCount
+                      })`
+                    : metrics.totalCount === 1
+                    ? 'Paquete'
+                    : 'Paquetes'}
                 </span>
               </div>
             </div>
@@ -374,14 +513,14 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                 <div className="flex items-center gap-1.5 mb-1">
                   <span className="w-2 h-2 rounded-full bg-secondary"></span>
                   <span className="font-label-sm text-label-sm text-on-surface font-semibold">
-                    {metrics.peqPercent}
+                    {metrics.peqPercent}%
                   </span>
                 </div>
                 <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
-                  PEQ
+                  PEQ ({metrics.peqCount})
                 </span>
                 <span className="font-code-telemetry text-code-telemetry text-outline text-[10px]">
-                  &lt; 3 kg
+                  ≤ 2 kg
                 </span>
               </div>
 
@@ -397,14 +536,14 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                 <div className="flex items-center gap-1.5 mb-1">
                   <span className="w-2 h-2 rounded-full bg-primary-container"></span>
                   <span className="font-label-sm text-label-sm text-on-surface font-semibold">
-                    {metrics.medPercent}
+                    {metrics.medPercent}%
                   </span>
                 </div>
                 <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
-                  MED
+                  MED ({metrics.medCount})
                 </span>
                 <span className="font-code-telemetry text-code-telemetry text-outline text-[10px]">
-                  3-15 kg
+                  ≤ 5 kg
                 </span>
               </div>
 
@@ -420,21 +559,21 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                 <div className="flex items-center gap-1.5 mb-1">
                   <span className="w-2 h-2 rounded-full bg-tertiary-fixed-dim"></span>
                   <span className="font-label-sm text-label-sm text-on-surface font-semibold">
-                    {metrics.graPercent}
+                    {metrics.graPercent}%
                   </span>
                 </div>
                 <span className="font-label-sm text-label-sm text-on-surface-variant font-medium">
-                  GRA
+                  GRA ({metrics.graCount})
                 </span>
                 <span className="font-code-telemetry text-code-telemetry text-outline text-[10px]">
-                  &gt; 15 kg
+                  &gt; 5 kg
                 </span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Bottom Banner: Eficiencia Operativa IoT de la Red */}
+        {/* Bottom Banner: Resumen Operativo en Vivo */}
         <div className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm border border-outline-variant/30 flex flex-col md:flex-row md:items-center justify-between gap-space-md">
           <div className="flex items-center gap-space-md">
             <div className="w-10 h-10 rounded-full bg-secondary-container/40 flex items-center justify-center text-secondary shrink-0">
@@ -442,10 +581,10 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
             </div>
             <div className="flex flex-col">
               <span className="font-label-md text-label-md text-on-surface font-semibold">
-                Eficiencia Operativa IoT de la Red
+                Consolidado Operativo de la Red
               </span>
               <span className="font-body-sm text-body-sm text-on-surface-variant">
-                Sincronización activa en estaciones de cubicación y pesaje dinámico
+                Valores calculados automáticamente desde la colección Firestore
               </span>
             </div>
           </div>
@@ -453,10 +592,10 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
           <div className="flex flex-wrap items-center gap-space-xl">
             <div className="flex items-center gap-space-sm">
               <span className="font-label-sm text-label-sm text-outline uppercase tracking-wider">
-                Eficiencia de Escaneo:
+                Ticket Promedio:
               </span>
               <span className="font-code-telemetry text-code-telemetry font-bold text-secondary bg-surface-container-low px-2 py-0.5 rounded">
-                {metrics.scanEfficiency}
+                {metrics.avgTicketFormatted}
               </span>
             </div>
 
@@ -464,10 +603,10 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
 
             <div className="flex items-center gap-space-sm">
               <span className="font-label-sm text-label-sm text-outline uppercase tracking-wider">
-                Tiempo Medio de Cubicación:
+                Destinos Activos:
               </span>
               <span className="font-code-telemetry text-code-telemetry font-bold text-on-surface bg-surface-container-low px-2 py-0.5 rounded">
-                {metrics.avgCubingTime}
+                {metrics.uniqueDestinationsCount}
               </span>
             </div>
 
@@ -479,7 +618,7 @@ export const ExecutiveSummaryView: React.FC<Props> = ({
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-secondary"></span>
               </span>
               <span className="font-label-sm text-label-sm font-semibold tracking-wide">
-                Óptimo
+                {loading ? 'Sincronizando...' : 'En Vivo'}
               </span>
             </div>
           </div>

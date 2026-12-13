@@ -24,6 +24,9 @@ export default function App() {
   const [currentView, setCurrentView] = useState<ViewMode>('resumen');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [shipments, setShipments] = useState<Shipment[]>(INITIAL_SHIPMENTS);
+  const [firestoreShipments, setFirestoreShipments] = useState<Shipment[]>([]);
+  const [shipmentsLoading, setShipmentsLoading] = useState<boolean>(true);
+  const [shipmentsError, setShipmentsError] = useState<string | null>(null);
   const [selectedShipmentId, setSelectedShipmentId] = useState<string>('SP-849203-ES');
 
   // Modals
@@ -34,13 +37,17 @@ export default function App() {
 
   // Subscribe to real-time shipments from Firebase Firestore
   useEffect(() => {
-    const unsubscribe = subscribeToShipments((remoteShipments) => {
-      if (remoteShipments && remoteShipments.length > 0) {
+    const unsubscribe = subscribeToShipments(
+      (remoteShipments) => {
+        setFirestoreShipments(remoteShipments);
+        setShipmentsLoading(false);
+        setShipmentsError(null);
+
         setShipments((prev) => {
           const map = new Map<string, Shipment>();
           // Newest remote records first
           remoteShipments.forEach((s) => map.set(s.id, s));
-          // Keep existing seed records if not yet in remote
+          // Keep existing seed records for TrackingView examples if not in remote
           prev.forEach((s) => {
             if (!map.has(s.id)) {
               map.set(s.id, s);
@@ -48,8 +55,12 @@ export default function App() {
           });
           return Array.from(map.values());
         });
+      },
+      (err) => {
+        setShipmentsLoading(false);
+        setShipmentsError(err.message || 'No se pudo leer la colección shipments de Firestore.');
       }
-    });
+    );
 
     return () => unsubscribe();
   }, []);
@@ -112,6 +123,9 @@ export default function App() {
           <main className="w-full pt-16 pb-16">
             {currentView === 'resumen' && (
               <ExecutiveSummaryView
+                shipments={firestoreShipments}
+                loading={shipmentsLoading}
+                error={shipmentsError}
                 onNavigateToShipments={() => setCurrentView('envios')}
                 onNavigateToTracking={handleTrackCode}
               />
@@ -119,7 +133,9 @@ export default function App() {
 
             {currentView === 'envios' && (
               <WorkstationView
-                shipments={shipments}
+                shipments={firestoreShipments}
+                shipmentsLoading={shipmentsLoading}
+                shipmentsError={shipmentsError}
                 arduino={arduino}
                 onSelectShipment={handleSelectShipment}
                 onOpenLabelModal={handleNewShipmentCreated}

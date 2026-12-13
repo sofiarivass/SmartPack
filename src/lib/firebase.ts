@@ -104,39 +104,56 @@ export function subscribeToShipments(
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const list: Shipment[] = [];
+        const itemsWithTime: Array<{ shipment: Shipment; sortTime: number }> = [];
         snapshot.forEach((docSnap) => {
           const data = docSnap.data();
-          list.push({
-            id: data.id || docSnap.id,
-            weight: Number(data.weight) || 0,
-            length: Number(data.length) || 0,
-            width: Number(data.width) || 0,
-            height: Number(data.height) || 0,
-            volumeM3: Number(data.volumeM3) || 0,
-            volumetricWeight: Number(data.volumetricWeight) || 0,
-            shippingFee: Number(data.shippingFee) || 0,
-            status: data.status || 'Etiquetado',
-            sensorId: data.sensorId || 'Sensor SmartPack v4',
-            batch: data.batch || 'Lote Hub Norte',
-            lastUpdate: data.lastUpdate || 'Reciente',
-            recipient: data.recipient || undefined,
-            origin: data.origin || { hub: 'Hub Logístico Norte' },
-            destination: data.destination || { hub: 'Destino Nacional' },
-            routeProgress: data.routeProgress || [],
-            telemetry: data.telemetry || {
-              internalTemp: 4.5,
-              tempStatus: 'Óptima',
-              trackerBatteryPercent: 95,
-              trackerRemainingDays: 20,
-              electronicSeal: 'Intacto',
-              sealStatus: 'Verificado',
+
+          let sortTime = 0;
+          if (data.updatedAt && typeof data.updatedAt.toMillis === 'function') {
+            sortTime = data.updatedAt.toMillis();
+          } else if (data.updatedAt && typeof data.updatedAt.seconds === 'number') {
+            sortTime = data.updatedAt.seconds * 1000;
+          } else if (typeof data.createdAt === 'string') {
+            const parsed = Date.parse(data.createdAt);
+            if (!Number.isNaN(parsed)) sortTime = parsed;
+          }
+
+          itemsWithTime.push({
+            sortTime,
+            shipment: {
+              id: data.id || docSnap.id,
+              weight: Number(data.weight) || 0,
+              length: Number(data.length) || 0,
+              width: Number(data.width) || 0,
+              height: Number(data.height) || 0,
+              volumeM3: Number(data.volumeM3) || 0,
+              volumetricWeight: Number(data.volumetricWeight) || 0,
+              shippingFee: Number(data.shippingFee) || 0,
+              status: data.status || 'Etiquetado',
+              sensorId: data.sensorId || 'Sensor SmartPack v4',
+              batch: data.batch || 'Lote Hub Norte',
+              lastUpdate: data.lastUpdate || 'Reciente',
+              recipient: data.recipient || undefined,
+              origin: data.origin || { hub: 'Hub Logístico Norte' },
+              destination: data.destination || { hub: 'Destino Nacional' },
+              routeProgress: data.routeProgress || [],
+              telemetry: data.telemetry || {
+                internalTemp: 4.5,
+                tempStatus: 'Óptima',
+                trackerBatteryPercent: 95,
+                trackerRemainingDays: 20,
+                electronicSeal: 'Intacto',
+                sealStatus: 'Verificado',
+              },
+              client: data.client,
+              declaredValue: data.declaredValue,
+              createdAt: typeof data.createdAt === 'string' ? data.createdAt : undefined,
             },
-            client: data.client,
-            declaredValue: data.declaredValue,
           });
         });
-        onUpdate(list);
+
+        itemsWithTime.sort((a, b) => b.sortTime - a.sortTime);
+        onUpdate(itemsWithTime.map((item) => item.shipment));
       },
       (error) => {
         console.warn('[Firebase Snapshot Warning]:', error.message);

@@ -56,4 +56,5 @@ export interface Shipment {
   client?: string;
   declaredValue?: number;
   shippingFee?: number;
+  createdAt?: string;
 }

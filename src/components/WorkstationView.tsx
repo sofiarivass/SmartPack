@@ -7,6 +7,8 @@ import { DispatchFormModal, DispatchFormData } from './DispatchFormModal';
 
 interface Props {
   shipments: Shipment[];
+  shipmentsLoading?: boolean;
+  shipmentsError?: string | null;
   arduino: ArduinoSerialState;
   onSelectShipment: (shipment: Shipment) => void;
   onOpenLabelModal: (shipment: Shipment) => void;
@@ -14,10 +16,13 @@ interface Props {
 
 export const WorkstationView: React.FC<Props> = ({
   shipments,
+  shipmentsLoading = false,
+  shipmentsError = null,
   arduino,
   onSelectShipment,
   onOpenLabelModal,
 }) => {
+  const [showAllRecent, setShowAllRecent] = useState(false);
   // Current active package on the workstation scale
   const [currentWeight, setCurrentWeight] = useState(14.85);
   const [currentLength, setCurrentLength] = useState(42.0);
@@ -570,17 +575,31 @@ export const WorkstationView: React.FC<Props> = ({
                 Envíos Recientes
               </h2>
             </div>
-            <button
-              onClick={() => {
-                // If clicked, user can view the full list or tracking
-                onSelectShipment(shipments[0]);
-              }}
-              className="font-label-md text-label-md text-secondary hover:text-on-secondary-fixed-variant transition-colors flex items-center gap-1 cursor-pointer"
-              type="button"
-            >
-              <span>Ver historial completo</span>
-              <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
-            </button>
+            {shipments.length > 5 ? (
+              <button
+                onClick={() => setShowAllRecent((prev) => !prev)}
+                className="font-label-md text-label-md text-secondary hover:text-on-secondary-fixed-variant transition-colors flex items-center gap-1 cursor-pointer"
+                type="button"
+              >
+                <span>
+                  {showAllRecent
+                    ? 'Ver menos'
+                    : `Ver historial completo (${shipments.length})`}
+                </span>
+                <span className="material-symbols-outlined text-[16px]">
+                  {showAllRecent ? 'expand_less' : 'arrow_forward'}
+                </span>
+              </button>
+            ) : shipments.length > 0 ? (
+              <button
+                onClick={() => onSelectShipment(shipments[0])}
+                className="font-label-md text-label-md text-secondary hover:text-on-secondary-fixed-variant transition-colors flex items-center gap-1 cursor-pointer"
+                type="button"
+              >
+                <span>Ver historial completo</span>
+                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </button>
+            ) : null}
           </div>
 
           <div className="bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant/30 overflow-hidden">
@@ -603,63 +622,97 @@ export const WorkstationView: React.FC<Props> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y-0 text-on-surface">
-                  {shipments.slice(1, 5).map((item) => (
-                    <tr
-                      key={item.id}
-                      onClick={() => onSelectShipment(item)}
-                      className="hover:bg-surface-container-low/60 transition-colors cursor-pointer group"
-                      title={`Ver telemetría y rastreo de ${item.id}`}
-                    >
-                      <td className="py-space-lg px-space-lg">
-                        <div className="flex items-center gap-space-sm">
-                          <span className="material-symbols-outlined text-outline group-hover:text-secondary text-[18px] transition-colors">
-                            inventory_2
+                  {shipmentsLoading ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-space-xl px-space-lg text-center text-on-surface-variant font-body-md text-body-md"
+                      >
+                        <div className="inline-flex items-center gap-2">
+                          <span className="material-symbols-outlined animate-spin text-secondary text-[18px]">
+                            progress_activity
                           </span>
-                          <span className="font-code-telemetry text-code-telemetry font-bold text-on-surface group-hover:text-secondary transition-colors">
-                            {item.id}
-                          </span>
+                          <span>Cargando envíos desde Firestore...</span>
                         </div>
                       </td>
-                      <td className="py-space-lg px-space-lg font-body-md text-body-md font-medium">
-                        {item.weight.toFixed(2)} kg
-                      </td>
-                      <td className="py-space-lg px-space-lg font-code-telemetry text-code-telemetry text-on-surface-variant">
-                        {item.length.toFixed(1)} × {item.width.toFixed(1)} × {item.height.toFixed(1)} cm
-                      </td>
-                      <td className="py-space-lg px-space-lg text-right">
-                        {item.status === 'Etiquetado' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                            Etiquetado
-                          </span>
-                        )}
-                        {item.status === 'Procesado' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high text-on-primary-fixed-variant font-label-sm text-label-sm font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-surface-tint"></span>
-                            Procesado
-                          </span>
-                        )}
-                        {item.status === 'Pesado' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-outline"></span>
-                            Pesado
-                          </span>
-                        )}
-                        {item.status === 'Entregado' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                            Entregado
-                          </span>
-                        )}
-                        {item.status === 'En Tránsito Activo' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/40 text-secondary font-label-sm text-label-sm font-semibold">
-                            <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                            En Tránsito Activo
-                          </span>
-                        )}
+                    </tr>
+                  ) : shipmentsError ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-space-xl px-space-lg text-center text-error font-body-sm text-body-sm"
+                      >
+                        Error al cargar envíos desde Firestore: {shipmentsError}
                       </td>
                     </tr>
-                  ))}
+                  ) : shipments.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-space-xl px-space-lg text-center text-outline font-body-md text-body-md"
+                      >
+                        Todavía no hay envíos guardados en Firestore. Generá una etiqueta para registrar el primero.
+                      </td>
+                    </tr>
+                  ) : (
+                    (showAllRecent ? shipments : shipments.slice(0, 5)).map((item) => (
+                      <tr
+                        key={item.id}
+                        onClick={() => onSelectShipment(item)}
+                        className="hover:bg-surface-container-low/60 transition-colors cursor-pointer group"
+                        title={`Ver telemetría y rastreo de ${item.id}`}
+                      >
+                        <td className="py-space-lg px-space-lg">
+                          <div className="flex items-center gap-space-sm">
+                            <span className="material-symbols-outlined text-outline group-hover:text-secondary text-[18px] transition-colors">
+                              inventory_2
+                            </span>
+                            <span className="font-code-telemetry text-code-telemetry font-bold text-on-surface group-hover:text-secondary transition-colors">
+                              {item.id}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-space-lg px-space-lg font-body-md text-body-md font-medium">
+                          {item.weight.toFixed(2)} kg
+                        </td>
+                        <td className="py-space-lg px-space-lg font-code-telemetry text-code-telemetry text-on-surface-variant">
+                          {item.length.toFixed(1)} × {item.width.toFixed(1)} × {item.height.toFixed(1)} cm
+                        </td>
+                        <td className="py-space-lg px-space-lg text-right">
+                          {item.status === 'Etiquetado' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                              Etiquetado
+                            </span>
+                          )}
+                          {item.status === 'Procesado' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high text-on-primary-fixed-variant font-label-sm text-label-sm font-semibold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-surface-tint"></span>
+                              Procesado
+                            </span>
+                          )}
+                          {item.status === 'Pesado' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label-sm text-label-sm font-semibold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-outline"></span>
+                              Pesado
+                            </span>
+                          )}
+                          {item.status === 'Entregado' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/40 text-on-secondary-container font-label-sm text-label-sm font-semibold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                              Entregado
+                            </span>
+                          )}
+                          {item.status === 'En Tránsito Activo' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-secondary-container/40 text-secondary font-label-sm text-label-sm font-semibold">
+                              <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+                              En Tránsito Activo
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
